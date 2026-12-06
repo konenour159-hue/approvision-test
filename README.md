@@ -28,6 +28,15 @@ Puis ouvrir http://localhost:8501. Le client :
 Colonnes acceptées : `date` et `ventes` obligatoires ; `id_produit`, `delai_fournisseur_jours`,
 `stock_actuel`, `is_promotion`, `prix_unitaire` facultatives. Au moins 120 jours d'historique par produit.
 
+Liens directs : `?demo=1` (jeu IvoireMat) et `?demo=ecommerce` (scénario e-commerce), simulation lancée.
+
+## Scénario e-commerce fictif (type Jumia CI)
+
+`python generer_scenario_ecommerce.py` génère `donnees_scenario_ecommerce.csv` : 6 produits du 01/01/2024 au
+05/12/2026, avec croissance du e-commerce, Black Friday, fêtes, rentrée, Ramadan, Tabaski, effet paie, CAN 2024,
+Coupe du monde 2026, saison chaude, ventes flash et délais d'import maritime. **Données inventées, aucune donnée
+réelle de Jumia.** Marge d'aléa par défaut : 5 jours (retards au port).
+
 ## Livrables de l'Étape 1 (ligne de commande)
 
 ```

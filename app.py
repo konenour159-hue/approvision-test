@@ -16,7 +16,12 @@ from plotly.subplots import make_subplots
 import appro_core as core
 
 BASE = Path(__file__).resolve().parent
-DEMO = BASE / "donnees_appro_ivoiremat.csv"
+SOURCES = {
+    "Jeu de démonstration IvoireMat": BASE / "donnees_appro_ivoiremat.csv",
+    "Scénario e-commerce fictif (type Jumia CI)": BASE / "donnees_scenario_ecommerce.csv",
+}
+IMPORT = "Importer mon fichier"
+LIEN_DEMO = {"1": 0, "ivoiremat": 0, "ecommerce": 1}  # ?demo=... -> source pré-sélectionnée
 
 st.set_page_config(page_title="IvoireMat · Simulateur d'approvisionnement", layout="wide")
 
@@ -64,10 +69,16 @@ def fmt(x, dec=1):
 # --------------------------------------------------------------------------
 with st.sidebar:
     st.header("Données")
-    source = st.radio("Source", ["Jeu de démonstration IvoireMat", "Importer mon fichier"],
-                      label_visibility="collapsed")
+    choix_sources = list(SOURCES) + [IMPORT]
+    source = st.radio("Source", choix_sources, label_visibility="collapsed",
+                      index=LIEN_DEMO.get(st.query_params.get("demo", ""), 0))
+    scenario = source == "Scénario e-commerce fictif (type Jumia CI)"
+    if scenario:
+        st.caption("Données générées pour la démonstration : produits, volumes et prix fictifs, inspirés du "
+                   "calendrier du e-commerce ivoirien (Black Friday, fêtes, Ramadan, Tabaski, rentrée). "
+                   "Ce ne sont pas des données de Jumia.")
     fichier = None
-    if source == "Importer mon fichier":
+    if source == IMPORT:
         fichier = st.file_uploader("Historique des ventes (CSV ou Excel)", type=["csv", "xlsx", "xls"])
         st.download_button("Télécharger un modèle de fichier", modele_csv(),
                            "modele_historique_ventes.csv", "text/csv")
@@ -75,7 +86,7 @@ with st.sidebar:
                    "Facultatif : produit, délai fournisseur, stock, promotion, prix.")
 
     st.header("Paramètres")
-    marge = st.number_input("Marge d'aléa fournisseur (jours)", 0, 60, 2,
+    marge = st.number_input("Marge d'aléa fournisseur (jours)", 0, 60, 5 if scenario else 2, key=f"marge_{source}",
                             help="Retards portuaires ou douaniers ajoutés au délai théorique : L = délai + marge.")
     niveau = st.selectbox("Niveau de service visé", list(core.NIVEAUX_SERVICE), index=1,
                           help="Probabilité de ne pas tomber en rupture pendant le délai de livraison. "
@@ -102,13 +113,13 @@ st.write("Importez votre historique de ventes : le modèle prévoit la demande, 
 # --------------------------------------------------------------------------
 # 1. Chargement
 # --------------------------------------------------------------------------
-if source == "Importer mon fichier":
+if source == IMPORT:
     if fichier is None:
         st.info("Importez un fichier dans le panneau de gauche, ou choisissez le jeu de démonstration.")
         st.stop()
     contenu, nom = fichier.getvalue(), fichier.name
 else:
-    contenu, nom = DEMO.read_bytes(), DEMO.name
+    contenu, nom = SOURCES[source].read_bytes(), SOURCES[source].name
 
 try:
     brut = lire(contenu, nom)
@@ -119,7 +130,7 @@ except Exception as e:  # fichier illisible
 st.subheader("1. Vos données")
 devine = core.deviner_colonnes(brut.columns)
 colonnes = ["(aucune)"] + [str(c) for c in brut.columns]
-with st.expander("Correspondance des colonnes", expanded=source == "Importer mon fichier"):
+with st.expander("Correspondance des colonnes", expanded=source == IMPORT):
     st.caption("Indiquez quelle colonne de votre fichier correspond à chaque information.")
     mapping = {}
     cols = st.columns(4)
@@ -128,7 +139,7 @@ with st.expander("Correspondance des colonnes", expanded=source == "Importer mon
         choix = cols[i % 4].selectbox(libelle + (" *" if obligatoire else ""), colonnes,
                                       index=colonnes.index(defaut), key=f"map_{champ}_{nom}")
         mapping[champ] = None if choix == "(aucune)" else choix
-    st.dataframe(brut.head(5), use_container_width=True, hide_index=True)
+    st.dataframe(brut.head(5), width="stretch", hide_index=True)
 
 df, msgs = preparer(brut, tuple(sorted(mapping.items())), int(delai_defaut))
 afficher_messages(msgs)
@@ -159,7 +170,7 @@ st.caption("Valeurs pré-remplies depuis le fichier, modifiables pour tester d'a
            "Sans stock actuel, aucune décision de commande n'est calculée pour demain.")
 etat_defaut = core.etat_par_defaut(df)
 etat = st.data_editor(
-    etat_defaut, use_container_width=True, key=f"etat_{nom}",
+    etat_defaut, width="stretch", key=f"etat_{nom}",
     column_config={
         "delai_theorique": st.column_config.NumberColumn("Délai fournisseur théorique (j)", min_value=1, step=1),
         "stock_actuel": st.column_config.NumberColumn("Stock en fin de journée", min_value=0, step=1),
@@ -171,7 +182,7 @@ etat["stock_actuel"] = pd.to_numeric(etat["stock_actuel"], errors="coerce")
 etat["en_transit"] = pd.to_numeric(etat["en_transit"], errors="coerce").fillna(0)
 etat["delai_theorique"] = pd.to_numeric(etat["delai_theorique"], errors="coerce").fillna(delai_defaut).astype(int)
 
-if st.button("Lancer la simulation", type="primary") or st.query_params.get("demo") == "1":
+if st.button("Lancer la simulation", type="primary") or st.query_params.get("demo") in LIEN_DEMO:
     st.session_state["lance"] = True  # ?demo=1 : lien de démonstration qui lance directement la simulation
 if not st.session_state.get("lance"):
     st.stop()
@@ -218,7 +229,7 @@ dec = pd.DataFrame({
     "Stock + transit": s["position_stock"],
     "Objectif de stock": s["objectif_stock"].round(1),
 }).sort_values(["Décision", "Produit"])
-st.dataframe(dec, use_container_width=True, hide_index=True)
+st.dataframe(dec, width="stretch", hide_index=True)
 
 st.subheader("4. Résultat de la simulation")
 st.caption(f"Les {res.details['ventes'].notna().sum() // len(s)} derniers jours de chaque produit sont "
@@ -251,7 +262,7 @@ comp = pd.DataFrame({
     "Stock moyen naïf": s["naif_stock_moyen"].round(0),
     "Commandes passées": s["sim_nb_commandes"],
 })
-st.dataframe(comp, use_container_width=True, hide_index=True)
+st.dataframe(comp, width="stretch", hide_index=True)
 
 # --------------------------------------------------------------------------
 # 5. Detail produit
@@ -293,7 +304,7 @@ fig.update_layout(height=680, hovermode="x unified", margin=dict(t=40, b=10),
                   legend=dict(orientation="h", y=-0.08))
 fig.update_yaxes(title_text="Unités / jour", row=1, col=1)
 fig.update_yaxes(title_text="Unités en stock", rangemode="tozero", row=2, col=1)
-st.plotly_chart(fig, use_container_width=True)
+st.plotly_chart(fig, width="stretch")
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Prévision demain", fmt(r["prevision_t+1"]))
